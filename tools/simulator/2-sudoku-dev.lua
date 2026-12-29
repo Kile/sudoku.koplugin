@@ -1,0 +1,51 @@
+-- Simulator only: opens Sudoku at the start, and again whenever one of its
+-- files changes (unfinished games are saved on the way).
+local UIManager = require("ui/uimanager")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local DIR = "/ko/plugins/sudoku.koplugin"
+
+local function stamp()
+    local parts = {}
+    for f in lfs.dir(DIR) do
+        if f:match("^sudoku_.*%.lua$") then
+            parts[#parts + 1] = f .. tostring(lfs.attributes(DIR .. "/" .. f, "modification"))
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, " ")
+end
+
+local function openGame()
+    local ok, err = pcall(function() require("sudoku_screen").open() end)
+    if not ok then logger.err("sudoku simulator:", err) end
+end
+
+local function reload()
+    for f in lfs.dir(DIR) do
+        if f:match("^sudoku_.*%.lua$") then
+            local chunk, err = loadfile(DIR .. "/" .. f)
+            if not chunk then return logger.err("sudoku simulator: not reloading,", err) end
+        end
+    end
+    for i = #UIManager._window_stack, 1, -1 do
+        local w = UIManager._window_stack[i].widget
+        if w.name == "sudoku_screen" then UIManager:close(w) end
+    end
+    for name in pairs(package.loaded) do
+        if name:match("^sudoku_") then package.loaded[name] = nil end
+    end
+    openGame()
+    logger.info("sudoku simulator: reloaded")
+end
+
+local last = stamp()
+local function watch()
+    local now = stamp()
+    if now ~= last then
+        last = now
+        reload()
+    end
+    UIManager:scheduleIn(1, watch)
+end
+UIManager:scheduleIn(1, function() openGame(); watch() end)

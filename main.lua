@@ -4,8 +4,6 @@ Adds a "Sudoku" entry to the Tools menu, and an "Open Sudoku" action for gesture
 and shortcuts.
 ]]
 local Dispatcher = require("dispatcher")
-local InfoMessage = require("ui/widget/infomessage")
-local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _ = require("gettext")
 
@@ -29,7 +27,8 @@ function Sudoku:init()
 end
 
 function Sudoku:open()
-    UIManager:show(InfoMessage:new{ text = _("Sudoku is coming soon.") })
+    -- Loaded on first use, so it doesn't slow KOReader's start.
+    require("sudoku_screen").open()
 end
 
 function Sudoku:onSudokuOpen()
