@@ -5,7 +5,6 @@ LuaSettings methods (readSetting, saveSetting, flush).
 ]]
 local Engine = require("sudoku_engine")
 local Game = require("sudoku_game")
-local Puzzles = require("sudoku_puzzles")
 
 local Store = {}
 Store.__index = Store
@@ -60,13 +59,26 @@ function Store.new(settings, now)
     return s
 end
 
+-- The one store everything in KOReader shares, so widgets see what the game sees.
+local shared
+function Store.shared()
+    if not shared then
+        local file = require("datastorage"):getSettingsDir() .. "/sudoku.lua"
+        shared = Store.new(require("luasettings"):open(file))
+    end
+    return shared
+end
+
 function Store:today()
     local t = os.date("*t", self.now())
     return Store.dayNumber(t.year, t.month, t.day)
 end
 
 function Store:save(game)
-    if game then self.games[game.key] = game end
+    if game then
+        game.played_at = self.now()
+        self.games[game.key] = game
+    end
     self.settings:flush()
 end
 
@@ -81,7 +93,7 @@ end
 local function dailyKey(day, mode) return day .. ":" .. mode end
 
 local function build(mode, index, seed)
-    local bank = Puzzles[mode]
+    local bank = require("sudoku_puzzles")[mode] -- big, so only once a puzzle is needed
     local line = bank[index % #bank + 1]
     local puzzle = Engine.parse(line)
     local _, solution = Engine.solve(puzzle, 1)
@@ -158,6 +170,18 @@ function Store:leftover()
     local best
     for _, g in pairs(self.games) do
         if g.kind == "daily" and g.day == self:today() - 1 and (not best or g.elapsed > best.elapsed) then
+            best = g
+        end
+    end
+    return best
+end
+
+-- The unfinished puzzle played last that can still be opened, if any.
+function Store:lastPlayed()
+    local best
+    for _, g in pairs(self.games) do
+        if (g.kind == "free" or (g.day or 0) >= self:today() - 1)
+            and (not best or (g.played_at or 0) > (best.played_at or 0)) then
             best = g
         end
     end

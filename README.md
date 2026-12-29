@@ -31,12 +31,44 @@ in night mode and on other screen sizes. Everything runs offline.
   puzzle counts for records.
 - Games are saved when you leave, and the clock stops while the Kindle sleeps.
 
+## Widgets for Bookshelf
+
+If you use the [Bookshelf](https://github.com/AndyHazz/bookshelf.koplugin) home screen, you get three widgets
+for it. There is nothing else to install: edit a module page, tap **Add**, and pick them under **Sudoku**.
+
+| Continue Sudoku | Today's Sudoku puzzles | Sudoku streak |
+|---|---|---|
+| ![Continue Sudoku: Hard, 4 min, 2 lives left](docs/widget-continue.png) | ![Today's four puzzles with their times](docs/widget-today.png) | ![Sudoku streak: 13 days in a row](docs/widget-streak.png) |
+| Your unfinished puzzle, or the next of today's. A tap goes straight into it. | All four: ★ perfect, ✓ solved, ♥ lives left. Tap one to play it. | Days in a row, and this week. |
+
+They fit any card size, follow night mode, and update when you leave the game.
+
+<img src="docs/widgets-night.png" alt="The widgets at different sizes in night mode" width="420">
+
+## For other plugins
+
+`sudoku_api.lua` gives read-only access to the streak, today's puzzles, the unfinished puzzle, records and
+solved days, and can open the game:
+
+```lua
+local ok, Sudoku = pcall(require, "sudoku_api")   -- false if the plugin isn't there
+if ok then
+    local s = Sudoku.status()
+    -- s.streak.current, s.streak.today_done, s.puzzles[1].state, s.current.name, ...
+    Sudoku.open("continue")                       -- or nil, "easy", "medium", "hard", "extreme"
+    Sudoku.onChange("myplugin", function() end)   -- called when the player leaves the game
+end
+```
+
+Every field is described at the top of `API.status` in that file. Please don't read the save file directly;
+its format can change.
+
 ## Install
 
 Copy this folder to KOReader's `plugins/` directory as `sudoku.koplugin` and restart KOReader.
 On a Kindle that's `koreader/plugins/sudoku.koplugin/`.
 
-It also registers an **Open Sudoku** action, so it can go on a gesture, or on a home-screen
+It also registers **Open Sudoku** and **Continue Sudoku** actions, so they can go on a gesture, or on a home-screen
 tile with an app-shortcut plugin (`plugin = "sudoku"`).
 
 ## Development
@@ -44,7 +76,8 @@ tile with an app-shortcut plugin (`plugin = "sudoku"`).
 - `luajit spec/run.lua` runs the tests (puzzles, rules, streak, records).
 - `luajit tools/generate_puzzles.lua > sudoku_puzzles.lua` makes a new set of puzzles.
 - `tools/simulator/run.sh` runs the plugin in the real KOReader in your browser (needs Docker) and
-  reloads it whenever a file changes.
+  reloads it whenever a file changes. `BOOKSHELF=/path/to/bookshelf.koplugin tools/simulator/run.sh`
+  adds Bookshelf, to try the widgets.
 - Progress is stored in `koreader/settings/sudoku.lua`.
 
 ## License

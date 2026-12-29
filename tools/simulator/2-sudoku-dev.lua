@@ -5,6 +5,11 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local DIR = "/ko/plugins/sudoku.koplugin"
 
+-- With Bookshelf there, start on the shelf instead of in the game.
+local with_shelf = lfs.attributes("/ko/plugins/bookshelf.koplugin/main.lua", "mode") == "file"
+G_reader_settings:saveSetting("start_with", with_shelf and "bookshelf" or "filemanager")
+G_reader_settings:saveSetting("quickstart_shown_version", 999999999999)
+
 local function stamp()
     local parts = {}
     for f in lfs.dir(DIR) do
@@ -48,4 +53,7 @@ local function watch()
     end
     UIManager:scheduleIn(1, watch)
 end
-UIManager:scheduleIn(1, function() openGame(); watch() end)
+UIManager:scheduleIn(1, function()
+    if not with_shelf then openGame() end
+    watch()
+end)

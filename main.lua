@@ -19,6 +19,12 @@ function Sudoku:onDispatcherRegisterActions()
         title = _("Open Sudoku"),
         general = true,
     })
+    Dispatcher:registerAction("sudoku_continue", {
+        category = "none",
+        event = "SudokuContinue",
+        title = _("Continue Sudoku"),
+        general = true,
+    })
 end
 
 function Sudoku:init()
@@ -26,13 +32,19 @@ function Sudoku:init()
     self.ui.menu:registerToMainMenu(self)
 end
 
-function Sudoku:open()
+-- what: see sudoku_api.lua, which is also where other plugins get our data.
+function Sudoku:open(what)
     -- Loaded on first use, so it doesn't slow KOReader's start.
-    require("sudoku_screen").open()
+    require("sudoku_api").open(what)
 end
 
 function Sudoku:onSudokuOpen()
     self:open()
+    return true
+end
+
+function Sudoku:onSudokuContinue()
+    self:open("continue")
     return true
 end
 

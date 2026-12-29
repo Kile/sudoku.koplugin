@@ -5,14 +5,13 @@ page (half a Colorsoft screen) and scaled to the device; P() converts them.
 ]]
 local bit = require("bit")
 local ButtonDialog = require("ui/widget/buttondialog")
+local API = require("sudoku_api")
 local Canvas = require("sudoku_canvas")
-local DataStorage = require("datastorage")
 local Device = require("device")
 local Engine = require("sudoku_engine")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local InputContainer = require("ui/widget/container/inputcontainer")
-local LuaSettings = require("luasettings")
 local Store = require("sudoku_store")
 local UIManager = require("ui/uimanager")
 local _ = require("gettext")
@@ -25,9 +24,7 @@ local INNER = PAGE_W - 2 * MARGIN
 -- Board updates before one flashing refresh clears the ghosting.
 local FLASH_EVERY = 30
 
-local MODE_NAMES = {
-    easy = _("Easy"), medium = _("Medium"), hard = _("Hard"), extreme = _("Extreme"),
-}
+local MODE_NAMES = API.MODE_NAMES
 
 local SudokuScreen = InputContainer:extend{
     name = "sudoku_screen",
@@ -53,15 +50,34 @@ end
 
 local instance
 
-function SudokuScreen.open()
-    if instance then return end
-    instance = SudokuScreen:new{}
-    UIManager:show(instance, "full")
+-- what: see API.open
+function SudokuScreen.open(what)
+    if not instance then
+        instance = SudokuScreen:new{}
+        UIManager:show(instance, "full")
+    end
+    if what then instance:jump(what) end
+end
+
+function SudokuScreen:jump(what)
+    local store = self.store
+    self:pauseClock()
+    self:saveGame()
+    if what == "continue" then
+        local last = store:lastPlayed()
+        if last and last.kind == "free" then return self:play(store:openFree(last.mode)) end
+        if last then return self:play(store:openDaily(last.mode, last.day)) end
+        what = self:nextDaily()
+    end
+    if not MODE_NAMES[what] then return self:goHome() end
+    local result = store:dailyResult(what)
+    if result and result.solved then return self:goHome() end
+    self:play(store:openDaily(what))
 end
 
 function SudokuScreen:init()
     self.canvas = Canvas.new()
-    self.store = Store.new(LuaSettings:open(DataStorage:getSettingsDir() .. "/sudoku.lua"))
+    self.store = Store.shared()
     self.store:prune()
     self.hits = {}
     self:measure()
@@ -95,6 +111,7 @@ function SudokuScreen:onCloseWidget()
     self:saveGame()
     UIManager:unschedule(self.tick)
     instance = nil
+    API.changed()
 end
 
 function SudokuScreen:onBack()

@@ -27,11 +27,17 @@ if ! docker info >/dev/null 2>&1; then
         sleep 1
     done
 fi
+SHELF=
+if [ -n "$BOOKSHELF" ]; then
+    [ -f "$BOOKSHELF/main.lua" ] || { echo "No Bookshelf plugin at $BOOKSHELF"; exit 1; }
+    SHELF=$(cd "$BOOKSHELF" && pwd)
+fi
 docker build -q -t sudoku-simulator - < "$HERE/Dockerfile" >/dev/null
 docker rm -f sudoku-simulator >/dev/null 2>&1 || true
 echo "Open http://localhost:$PORT/vnc.html?autoconnect=1&resize=scale&reconnect=1"
 exec docker run --rm --init --name sudoku-simulator -p "127.0.0.1:$PORT:6080" \
     -v "$CACHE/ko/lib/koreader:/ko" -v "$PLUGIN:/ko/plugins/sudoku.koplugin:ro" -v "$CACHE/simulator:/home/ko" \
+    ${SHELF:+-v "$SHELF:/ko/plugins/bookshelf.koplugin:ro"} \
     -e KO_HOME=/home/ko -e LC_ALL=C.UTF-8 -e DISPLAY=:9 -e TZ="$(readlink /etc/localtime | sed 's#.*zoneinfo/##')" \
     -e EMULATE_READER_W=1264 -e EMULATE_READER_H=1680 -e EMULATE_READER_DPI=300 sudoku-simulator \
     sh -c 'Xvfb :9 -screen 0 1264x1680x24 >/dev/null 2>&1 & sleep 1

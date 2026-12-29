@@ -244,5 +244,43 @@ test("unfinished games come back; yesterday's is kept, older ones go", function(
     at(2026, 12, 31); s:prune(); eq(s:leftover(), nil); eq(next(s.games), nil)
 end)
 
+test("last played: newest first, never one that can't be opened any more", function()
+    at(2026, 12, 29, 10)
+    local s = newStore()
+    eq(s:lastPlayed(), nil)
+    s:save(s:openDaily("hard")); clock = clock + 60
+    s:save(s:openFree("easy")); eq(s:lastPlayed().kind, "free")
+    clock = clock + 60; s:save(s:openDaily("hard")); eq(s:lastPlayed().mode, "hard")
+    at(2026, 12, 31); eq(s:lastPlayed().kind, "free", "the old daily is out")
+end)
+
+test("the data for other plugins", function()
+    package.loaded.gettext = function(t) return t end
+    package.loaded.logger = { warn = function() end }
+    local API = require("sudoku_api")
+    at(2026, 12, 28); local s = newStore(); Store.shared = function() return s end
+    local st = API.status()
+    eq(st.streak.current, 0); eq(st.next_mode, "easy"); eq(st.current, nil); eq(st.puzzles[1].state, "new")
+    local g = s:openDaily("easy"); solve(g); s:finish(g)
+    at(2026, 12, 29)
+    g = s:openDaily("easy"); solve(g, 200); s:finish(g)
+    g = s:openDaily("medium"); local c = firstEmpty(g)
+    for i = 1, 3 do g:place(c, (g:answer(c) + i - 1) % 9 + 1) end
+    s:finish(g)
+    g = s:openDaily("hard"); g:hint("cell"); g.elapsed = 77; s:save(g)
+    st = API.status()
+    eq(st.date, "2026-12-29"); eq(st.weekday, 2); eq(st.week[1], true); eq(st.week[2], true); eq(st.week[3], false)
+    eq(st.streak.current, 2); eq(st.streak.today_done, true); eq(st.days["2026-12-28"], 1)
+    eq(st.puzzles[1].state, "solved"); eq(st.puzzles[1].perfect, true); eq(st.puzzles[1].time, 200)
+    eq(st.puzzles[2].state, "lost"); eq(st.puzzles[3].state, "playing"); eq(st.puzzles[3].lives, 2)
+    eq(st.next_mode, "medium"); eq(st.current.mode, "hard"); eq(st.current.time, 77)
+    eq(st.current.filled, g:countFilled()); eq(st.fastest.easy.perfect, 100)
+    st.streak.current = 99; st.days["2026-12-28"] = nil; st.fastest.easy.perfect = 1
+    eq(API.status().streak.current, 2, "a copy"); eq(API.status().fastest.easy.perfect, 100, "a copy")
+    local n = 0
+    API.onChange("a", function() n = n + 1 end); API.onChange("b", function() error("x") end)
+    API.changed(); eq(n, 1); API.onChange("a", nil); API.changed(); eq(n, 1)
+end)
+
 print(passed .. " passed, " .. failed .. " failed")
 os.exit(failed == 0 and 0 or 1)
