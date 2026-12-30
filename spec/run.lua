@@ -156,6 +156,7 @@ end)
 test("lives can be chosen; records compare by slips", function()
     at(2026, 12, 29)
     local s = newStore()
+    eq(s.prefs.left_handed, nil); s:setLeftHanded(true); eq(s.prefs.left_handed, true)
     s:setLives(10)
     local g = s:openFree("hard"); eq(g.lives, 10)
     for _ = 1, 5 do local h = g:hint("cell"); g:place(h.cell, g:answer(h.cell)) end

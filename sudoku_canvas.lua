@@ -23,6 +23,7 @@ Canvas.COLORS = {
     blue = { 0, 62, 190 },
     red = { 200, 0, 20 },
     green = { 0, 112, 44 },
+    charge = { 60, 180, 90 },
     amber = { 255, 200, 40 },
     peer = { 222, 234, 250 },
     same = { 158, 200, 255 },
@@ -144,6 +145,15 @@ function Canvas:chevron(x, y, w, h, stroke, dir, color)
     end
 end
 
+-- A filled triangle pointing right.
+function Canvas:play(x, y, w, h, color)
+    local c = self:color(color)
+    for i = 0, h - 1 do
+        local len = math.floor((1 - math.abs(i + 0.5 - h / 2) / (h / 2)) * w + 0.5)
+        if len > 0 then self.bb:paintRectRGB32(x, y + i, len, 1, c) end
+    end
+end
+
 function Canvas:tick(x, y, size, color)
     local c = self:color(color)
     local th = math.max(2, math.floor(size * 0.2))
@@ -151,6 +161,48 @@ function Canvas:tick(x, y, size, color)
     for i = 0, size - 1 do
         local py = i < knee and size * 0.5 + i or size * 0.5 + knee - (i - knee) * 1.05
         self.bb:paintRectRGB32(x + i, math.floor(y + py - th / 2), 2, th, c)
+    end
+end
+
+-- A lightning bolt: its left and right edge at a few heights, as parts of the box.
+local BOLT = { { 0, 0.62, 0.74 }, { 0.41, 0.19, 0.64 }, { 0.411, 0.19, 1 }, { 0.61, 0, 0.80 },
+    { 0.611, 0.40, 0.80 }, { 1, 0.28, 0.40 } }
+function Canvas:bolt(x, y, w, h, color)
+    local c = self:color(color)
+    local k = 1
+    for i = 0, h - 1 do
+        local t = (i + 0.5) / h
+        while t > BOLT[k + 1][1] do k = k + 1 end
+        local a, b = BOLT[k], BOLT[k + 1]
+        local f = (t - a[1]) / (b[1] - a[1])
+        local l = math.floor((a[2] + (b[2] - a[2]) * f) * w + 0.5)
+        local r = math.floor((a[3] + (b[3] - a[3]) * f) * w + 0.5)
+        self.bb:paintRectRGB32(x + l, y + i, math.max(1, r - l), 1, c)
+    end
+end
+
+-- A battery lying down, filled up to percent. border: the width of its lines.
+-- charging: green inside, with a bolt across it, taller than the battery and
+-- with a gap around.
+function Canvas:battery(x, y, w, h, border, percent, color, charging)
+    local nub = math.max(2, border)
+    local body = w - nub
+    self:outline(x, y, body, h, border * 2, border, color)
+    self:rect(x + body, y + math.floor(h * 0.3), nub, h - 2 * math.floor(h * 0.3), color)
+    local pad = border * 2
+    local fill = math.floor((body - 2 * pad) * math.min(100, math.max(0, percent)) / 100 + 0.5)
+    if fill > 0 then self:rect(x + pad, y + pad, fill, h - 2 * pad, charging and "charge" or color) end
+    if charging then
+        local over = math.floor(h * 0.07 + 0.5)
+        local bh = h + 2 * over
+        local bw = math.floor(bh * 0.58 + 0.5)
+        local bx, by = x + math.floor((body - bw) / 2 + 0.5), y - over
+        local gap = math.max(2, math.floor(h * 0.11 + 0.5))
+        for dy = -gap, gap do
+            local dx = math.floor(math.sqrt(gap * gap - dy * dy) + 0.5)
+            for i = -dx, dx do self:bolt(bx + i, by + dy, bw, bh, "white") end
+        end
+        self:bolt(bx, by, bw, bh, "ink")
     end
 end
 

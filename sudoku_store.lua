@@ -88,6 +88,11 @@ function Store:setLives(lives)
     self:save()
 end
 
+function Store:setLeftHanded(left)
+    self.prefs.left_handed = left
+    self:save()
+end
+
 -- ---------- puzzles ----------
 
 local function dailyKey(day, mode) return day .. ":" .. mode end

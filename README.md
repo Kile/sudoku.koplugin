@@ -8,7 +8,7 @@ in night mode and on other screen sizes. Everything runs offline.
 | | | |
 |---|---|---|
 | ![Home screen with the four daily puzzles and the streak](docs/home.png) | ![A game with notes](docs/game.png) | ![Choosing a hint](docs/hints.png) |
-| ![A hint: you can place a 9 now](docs/hint.png) | ![Perfect: the finished board in colour](docs/perfect.png) | ![Statistics](docs/stats.png) |
+| ![A hint: you can place a 2 now](docs/hint.png) | ![Perfect: the finished board in colour](docs/perfect.png) | ![Statistics](docs/stats.png) |
 
 ## What's in it
 
@@ -23,12 +23,15 @@ in night mode and on other screen sizes. Everything runs offline.
   - Take both and they describe the same move, for 2 lives. A hint never takes your last life.
   - *Check my notes* marks notes whose number is already in the same row, column or box. It costs no
     life, and it never looks at the solution, so it can't be used to test a guess.
-- **Notes**: tap *Notes* to switch, or hold a number to do the other thing just once. Placing a number
+- **Notes**: tap *Notes: off* to switch them on, or hold a number to do the other thing just once. Placing a number
   clears the notes it rules out.
 - **Perfect** means solved at the first try with no lost life and no notes check.
 - **Statistics**: fastest times by difficulty and slips (a slip is a lost life or a notes check, so games
   with more lives compare fairly), averages, best streak, and the last 26 weeks. Only the first try at a
   puzzle counts for records.
+- **Left or right-handed**: a button on the home screen moves *Notes* to the side of your hand.
+- **Pause**: tap the minutes at the top. The clock stops and the board is hidden until you go on.
+- The time and the battery are at the top, with a lightning bolt in it while charging.
 - Games are saved when you leave, and the clock stops while the Kindle sleeps.
 
 ## Widgets for Bookshelf

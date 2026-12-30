@@ -1,3 +1,15 @@
+# 1.1.0
+
+- **Pause**: tap the minutes at the top. The clock stops and the board is hidden until you go on.
+- The time and the battery are at the top of the screen, with a lightning bolt while charging.
+- **Left or right-handed**: a button on the home screen moves *Notes* to the side of your hand. It now
+  starts on the right.
+- The notes button says whether notes are on or off.
+
+**Update:** download `sudoku.koplugin.zip` below, unzip it, replace the `sudoku.koplugin` folder in
+`koreader/plugins/`, and restart KOReader. Your progress is kept. New here? Do the same, then open
+Tools → Sudoku.
+
 # 1.0.0
 
 The first release: Sudoku for KOReader, made for the Kindle Colorsoft and fully offline.

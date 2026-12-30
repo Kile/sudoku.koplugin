@@ -14,6 +14,7 @@ local GestureRange = require("ui/gesturerange")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local Store = require("sudoku_store")
 local UIManager = require("ui/uimanager")
+local datetime = require("datetime")
 local _ = require("gettext")
 local T = require("ffi/util").template
 local Screen = Device.screen
@@ -21,8 +22,12 @@ local Screen = Device.screen
 local PAGE_W, PAGE_H = 632, 840
 local MARGIN = 28
 local INNER = PAGE_W - 2 * MARGIN
+-- Where the buttons in the title row start.
+local TITLE_TOP = 22
 -- Board updates before one flashing refresh clears the ghosting.
 local FLASH_EVERY = 30
+-- Percent from which the battery turns red.
+local BATTERY_LOW = 15
 
 local MODE_NAMES = API.MODE_NAMES
 
@@ -81,6 +86,9 @@ function SudokuScreen:init()
     self.store:prune()
     self.hits = {}
     self:measure()
+    self.tick = function() self:onMinute() end
+    self:readStatus()
+    self:scheduleTick()
     local everywhere = function() return self.dimen end
     self.ges_events = {
         TapSudoku = { GestureRange:new{ ges = "tap", range = everywhere } },
@@ -89,7 +97,6 @@ function SudokuScreen:init()
     if Device:hasKeys() then
         self.key_events = { Back = { { Device.input.group.Back } } }
     end
-    self.tick = function() self:onMinute() end
 end
 
 function SudokuScreen:measure()
@@ -126,9 +133,8 @@ end
 -- ---------- time ----------
 
 function SudokuScreen:startClock()
-    if self.view ~= "game" or self.started then return end
+    if self.view ~= "game" or self.started or self.paused then return end
     self.started = os.time()
-    self:scheduleTick()
 end
 
 function SudokuScreen:pauseClock()
@@ -136,7 +142,6 @@ function SudokuScreen:pauseClock()
         self.game.elapsed = self:elapsed()
         self.started = nil
     end
-    UIManager:unschedule(self.tick)
 end
 
 function SudokuScreen:elapsed()
@@ -144,18 +149,44 @@ function SudokuScreen:elapsed()
     return self.game.elapsed + running
 end
 
--- The clock shows minutes, so the screen only changes once a minute.
+-- Both clocks show minutes and change together, when the time of day does, so
+-- the screen only updates once a minute.
 function SudokuScreen:scheduleTick()
     UIManager:unschedule(self.tick)
-    UIManager:scheduleIn(60 - self:elapsed() % 60, self.tick)
+    UIManager:scheduleIn(60 - os.time() % 60, self.tick)
 end
 
 function SudokuScreen:onMinute()
-    if not self.started then return end
     self:saveGame()
-    self:redraw("bar")
+    self:readStatus()
+    self:refreshStatus()
     self:scheduleTick()
 end
+
+-- What the status line shows. Kept, so that it only changes on screen together
+-- with a refresh of that part.
+function SudokuScreen:readStatus()
+    local status = { time = datetime.secondsToHour(os.time(), G_reader_settings:isTrue("twelve_hour_clock")) }
+    if Device:hasBattery() then
+        local powerd = Device:getPowerDevice()
+        local percent = powerd:getCapacity()
+        status.battery = percent > 0 and percent or nil -- 0 means it can't be read
+        status.charging = powerd:isCharging() or powerd:isCharged()
+    end
+    self.status = status
+end
+
+-- The result has no title row to show it in.
+function SudokuScreen:refreshStatus()
+    if self.view ~= "result" then self:redraw("bar") end
+end
+
+function SudokuScreen:onCharging()
+    if self.asleep then return end
+    self:readStatus()
+    self:refreshStatus()
+end
+SudokuScreen.onNotCharging = SudokuScreen.onCharging
 
 function SudokuScreen:saveGame()
     if self.view ~= "game" or not self.game then return end
@@ -167,16 +198,23 @@ function SudokuScreen:saveGame()
 end
 
 function SudokuScreen:onSuspend()
+    self.asleep = true
+    UIManager:unschedule(self.tick)
     self:pauseClock()
     self:saveGame()
 end
 
 function SudokuScreen:onResume()
+    self.asleep = false
     self:startClock()
+    self:readStatus()
+    self:scheduleTick()
     -- It may be a new day.
     if self.view == "home" then
         self.store:prune()
         self:redraw()
+    else
+        self:refreshStatus()
     end
 end
 
@@ -186,8 +224,8 @@ end
 
 -- ---------- refreshing ----------
 
--- part: nil for the whole screen, or in a game "bar" (title, time and lives) or
--- "play" (everything below it)
+-- part: nil for the whole screen, "bar" for the title row with the time and
+-- battery (in a game also the lives), or in a game "play" for everything below it
 function SudokuScreen:redraw(part, mode)
     UIManager:setDirty(self, function()
         return mode or "ui", part and self.regions and self.regions[part] or self.dimen
@@ -199,6 +237,7 @@ function SudokuScreen:show(view)
     self.hits = {}
     self.regions = nil
     self.updates = 0
+    self:readStatus()
     UIManager:setDirty(self, "full")
 end
 
@@ -250,6 +289,7 @@ function SudokuScreen:play(game)
     self.game = game
     self.selected, self.just = nil, nil
     self.noting = false
+    self.paused = false     -- the board is hidden and the clock stands still
     self.asking = false     -- the hint panel is open
     self.marks = nil        -- impossible notes found by a check: cell -> bitmask
     self.message = nil
@@ -356,6 +396,18 @@ function SudokuScreen:enter(d, as_note)
     self:afterMove(result == "wrong")
 end
 
+function SudokuScreen:setPaused(paused)
+    self.paused = paused
+    if paused then
+        self:pauseClock()
+        self:saveGame()
+    else
+        self:startClock()
+    end
+    -- Flash when hiding the board, or its ghost would still be readable.
+    self:redraw(nil, paused and "full" or "ui")
+end
+
 function SudokuScreen:erase()
     if self.selected and self.game:erase(self.selected) then
         self.just = nil
@@ -458,6 +510,24 @@ function SudokuScreen:header(title)
     self:hit(self.left, self.top, self:P(330), self:P(70), function() self:onBack() end)
 end
 
+-- The minutes played, as the button that pauses and goes on. right: its right edge.
+function SudokuScreen:pauseButton(right)
+    local cv = self.canvas
+    local str = T(_("%1 min"), math.floor(self:elapsed() / 60))
+    local w = cv:width(str, self:P(17), "regular") / self.scale + 42
+    local x, h = right - w, 34
+    cv:outline(self.left + self:P(x), self.top + self:P(40 - h / 2), self:P(w), self:P(h), self:P(8), self:P(1.5), "ink")
+    local ix, iy, ih = self.left + self:P(x + 11), self.top + self:P(33), self:P(14)
+    if self.paused then
+        cv:play(ix, iy, self:P(12), ih, "ink")
+    else
+        cv:rect(ix, iy, self:P(4), ih, "ink")
+        cv:rect(ix + self:P(7), iy, self:P(4), ih, "ink")
+    end
+    self:label(str, right - 11, 40, 17, "regular", "ink", "right")
+    self:hit(self.left + self:P(x - 8), self.top, self:P(w + 14), self:P(70), function() self:setPaused(not self.paused) end)
+end
+
 -- Four bars, filled up to the difficulty.
 function SudokuScreen:levelBars(x, y, level)
     for i = 1, 4 do
@@ -476,6 +546,21 @@ function SudokuScreen:hearts(x, y, size, gap, lives, max, align)
     return w / self.scale
 end
 
+-- Time and battery, small and grey, at the top in the middle. The battery ends
+-- where the Close button starts, so nothing in the title row can touch them.
+function SudokuScreen:paintStatus()
+    local cv, st = self.canvas, self.status
+    local y, size, gap, bw, h = TITLE_TOP - 6, 15, 9, 22, self:P(12)
+    local time_w = cv:width(st.time, self:P(size)) / self.scale
+    local w = time_w + (st.battery and gap + bw or 0)
+    local x = (PAGE_W - w) / 2
+    self:label(st.time, x, y, size, "regular", "text2")
+    if not st.battery then return end
+    local low = st.battery <= BATTERY_LOW and not st.charging
+    cv:battery(self.left + self:P(x + time_w + gap), self.top + self:P(TITLE_TOP) - h, self:P(bw), h,
+        math.max(1, self:P(1)), st.battery, low and "red" or "text2", st.charging)
+end
+
 -- ---------- home ----------
 
 function SudokuScreen:paintHome()
@@ -484,7 +569,8 @@ function SudokuScreen:paintHome()
     local right = PAGE_W - MARGIN
 
     self:label(_("Sudoku"), MARGIN, 44, 36, "serif")
-    self:button(_("Close"), right - 88, 22, 88, 44, "outline", function() self:onBack() end, 18)
+    self:paintStatus()
+    self:button(_("Close"), right - 88, TITLE_TOP, 88, 44, "outline", function() self:onBack() end, 18)
 
     -- Streak: the number, and this week day by day.
     local streak, done = store:streak()
@@ -575,7 +661,13 @@ function SudokuScreen:paintHome()
             end, 20)
     end
 
-    self:button(_("Statistics"), MARGIN, 766, INNER, 52, "outline", function() self:show("stats") end, 20)
+    local half = INNER / 2 - 6
+    self:button(_("Statistics"), MARGIN, 766, half, 52, "outline", function() self:show("stats") end, 20)
+    local left = store.prefs.left_handed
+    self:button(left and _("Left-handed") or _("Right-handed"), right - half, 766, half, 52, "outline", function()
+        store:setLeftHanded(not left)
+        self:redraw()
+    end, 20)
     self.toast = nil
 end
 
@@ -591,10 +683,10 @@ function SudokuScreen:paintGame()
     local right = PAGE_W - MARGIN
 
     self:header(MODE_NAMES[g.mode])
-    self:label(self:gameTitle(g), 330, 40, 17, "regular", "text2", "center")
     local heart = g.max_lives == 5 and 20 or 26
     local hearts_w = self:hearts(right, 40 - heart / 2, heart, g.max_lives == 5 and 4 or 5, g.lives, g.max_lives, "right")
-    self:label(T(_("%1 min"), math.floor(self:elapsed() / 60)), right - hearts_w - 16, 40, 17, "regular", "text2", "right")
+    self:pauseButton(right - hearts_w - 14)
+    self:paintStatus()
 
     -- Board
     local cell = self:P(63)
@@ -602,6 +694,12 @@ function SudokuScreen:paintGame()
     local size = cell * 9
     local bx = math.floor((self.dimen.w - size) / 2)
     local by = self.top + self:P(74)
+    local bar_h = self.top + self:P(70)
+    self.regions = {
+        bar = Geom:new{ x = 0, y = 0, w = self.dimen.w, h = bar_h },
+        play = Geom:new{ x = 0, y = bar_h, w = self.dimen.w, h = self.dimen.h - bar_h },
+    }
+    if self.paused then return self:paintPaused(bx, by, size, thick) end
     local sel = self.selected
     local hint = g.hint_step
     local hint_cell = hint and hint.show_cell and hint.cell
@@ -670,11 +768,6 @@ function SudokuScreen:paintGame()
         end
     end
 
-    local bar_h = self.top + self:P(70)
-    self.regions = {
-        bar = Geom:new{ x = 0, y = 0, w = self.dimen.w, h = bar_h },
-        play = Geom:new{ x = 0, y = bar_h, w = self.dimen.w, h = self.dimen.h - bar_h },
-    }
     if self.asking then return self:paintHintPanel() end
 
     -- Number keys, one under each column of the board
@@ -695,16 +788,36 @@ function SudokuScreen:paintGame()
         end
     end
 
-    -- Actions
+    -- Actions, with the notes under the hand that plays
     local bw = (567 - 2 * 10) / 3
     local x0 = (PAGE_W - 567) / 2
-    self:button(self.noting and _("Notes: on") or _("Notes"), x0, 780, bw, 48, self.noting and "on" or "outline", function()
+    local notes_x, hint_x = x0 + 2 * (bw + 10), x0
+    if self.store.prefs.left_handed then notes_x, hint_x = hint_x, notes_x end
+    self:button(self.noting and _("Notes: on") or _("Notes: off"), notes_x, 780, bw, 48, self.noting and "on" or "outline", function()
         self.noting = not self.noting
         self:refreshPlay()
     end)
     local can_erase = sel and (g.wrong[sel] or g.notes[sel])
     self:button(_("Erase"), x0 + bw + 10, 780, bw, 48, can_erase and "outline" or "off", function() self:erase() end)
-    self:button(_("Hint"), x0 + 2 * (bw + 10), 780, bw, 48, "outline", function() self:askHint(true) end)
+    self:button(_("Hint"), hint_x, 780, bw, 48, "outline", function() self:askHint(true) end)
+end
+
+-- An empty board with nothing of the puzzle on it. Tapping it goes on.
+function SudokuScreen:paintPaused(bx, by, size, thick)
+    local cv = self.canvas
+    local mid = PAGE_W / 2
+    local go_on = function() self:setPaused(false) end
+    for i = 1, 2 do
+        cv:rect(bx + math.floor(i * size / 3), by, thick, size, "hair")
+        cv:rect(bx, by + math.floor(i * size / 3), size, thick, "hair")
+    end
+    cv:frame(bx, by, size, size, thick, "ink")
+    self:label(_("Paused"), mid, 344, 44, "serif", "ink", "center", 176)
+    self:label(clock(self:elapsed()), mid, 386, 21, "regular", "text2", "center")
+    self:label(self:gameTitle(self.game), mid, 414, 17, "regular", "text2", "center", 176)
+    self:hit(bx, by, size, size, go_on)
+    self:button(_("Continue"), MARGIN, 732, INNER / 2 - 7, 60, "solid", go_on, 21)
+    self:button(_("Home"), MARGIN + INNER / 2 + 7, 732, INNER / 2 - 7, 60, "outline", function() self:goHome() end, 21)
 end
 
 -- Takes the place of the number keys. Every choice says what it costs.
@@ -730,10 +843,13 @@ function SudokuScreen:paintHintPanel()
     end
     half(x1, "number", hint.show_cell and _("And which number?") or _("Which number?"), hint.show_number)
     half(x2, "cell", hint.show_number and _("And which cell?") or _("Which cell?"), hint.show_cell)
-    option(x1, y2, _("Check my notes"),
+    -- Back goes where Hint was, so that a double tap there does no harm.
+    local check_x, back_x = x2, x1
+    if self.store.prefs.left_handed then check_x, back_x = x1, x2 end
+    option(check_x, y2, _("Check my notes"),
         g:isPerfect() and _("no life, but not Perfect") or g.checked and _("free") or _("no life, counts as a slip"),
         "outline", function() self:checkNotes() end)
-    option(x2, y2, _("Back"), nil, "outline", function() self:askHint(false) end)
+    option(back_x, y2, _("Back"), nil, "outline", function() self:askHint(false) end)
 end
 
 -- ---------- result ----------
@@ -840,6 +956,7 @@ function SudokuScreen:paintStats()
     local cv, store = self.canvas, self.store
     local right = PAGE_W - MARGIN
     self:header(_("Statistics"))
+    self:paintStatus()
 
     local totals = store:totals()
     local facts = {
@@ -912,6 +1029,7 @@ function SudokuScreen:paintTo(bb, x, y)
     self.canvas:start(bb)
     self.hits = {}
     bb:paintRectRGB32(x, y, self.dimen.w, self.dimen.h, self.canvas:color("white"))
+    self.regions = { bar = Geom:new{ x = 0, y = 0, w = self.dimen.w, h = self.top + self:P(70) } }
     if self.view == "game" then self:paintGame()
     elseif self.view == "result" then self:paintResult()
     elseif self.view == "stats" then self:paintStats()

@@ -57,3 +57,11 @@ UIManager:scheduleIn(1, function()
     if not with_shelf then openGame() end
     watch()
 end)
+
+-- A pretend battery, plugged in every other minute, to see both icons.
+local Device = require("device")
+local powerd = Device:getPowerDevice()
+Device.hasBattery = function() return true end
+powerd.getCapacity = function() return 82 end
+powerd.isCharging = function() return math.floor(os.time() / 60) % 2 == 1 end
+powerd.isCharged = function() return false end
